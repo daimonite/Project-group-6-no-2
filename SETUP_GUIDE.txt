@@ -1,0 +1,355 @@
+================================================================
+  BIOGAS MONITOR — SETUP GUIDE (Node.js version)
+  Group 6 | CSN Project
+================================================================
+
+  Sensors → ESP32 → Your WiFi → Node.js (server.js) → MySQL (Workbench)
+                                                     → Email alert (Gmail)
+  Dashboard (dashboard.html, JS) → Node.js (server.js) → MySQL (Workbench)
+
+The ESP32 firmware stays in C++ (unavoidable for Arduino boards).
+EVERYTHING else — backend AND dashboard — is now JavaScript.
+
+
+================================================================
+PART 1 — INSTALL NODE.JS (if not already installed)
+================================================================
+
+1. Download from https://nodejs.org (choose the "LTS" version)
+2. Install it (just click through the installer defaults)
+3. To check it worked, open Command Prompt and type:
+     node --version
+     npm --version
+   You should see version numbers for both
+
+
+================================================================
+PART 2 — INSTALL THE NODE PACKAGES
+================================================================
+
+1. Open Command Prompt
+2. Navigate into the backend folder, e.g.:
+     cd Downloads\biogas_node\backend
+3. Run:
+     npm install
+   This reads package.json and installs four packages:
+     express      — the web server itself (like Flask, but for JS)
+     cors         — lets the dashboard call this server
+     mysql2       — lets Node.js talk to MySQL
+     nodemailer   — sends the alert emails via Gmail
+
+   You'll see a new "node_modules" folder appear — that's normal,
+   it's where the downloaded packages live. You can ignore it.
+
+
+================================================================
+PART 3 — SET UP THE DATABASE IN MYSQL WORKBENCH
+================================================================
+
+(Identical regardless of backend language — Workbench talks to
+ MySQL directly, it doesn't know or care what server you'll use.)
+
+STEP 1: Open MySQL Workbench
+STEP 2: Connect to your local instance (e.g. "Local instance 3306")
+STEP 3: File → Open SQL Script → select database/setup_database.sql
+STEP 4: Click the lightning bolt icon (Execute) to run the WHOLE
+        script — or press Ctrl+Shift+Enter
+STEP 5: Right-click "Schemas" in the sidebar → Refresh All
+        You should see biogas_db with 3 tables:
+          sensor_readings, billing_cycles, alert_log
+
+IMPORTANT: Open the SQL file and find this line near the bottom:
+
+    CREATE USER IF NOT EXISTS 'biogas_app'@'localhost'
+      IDENTIFIED BY 'ChangeThisPassword123!';
+
+Change the password BEFORE running the script if you want.
+Then put that SAME password into backend/server.js (Part 4
+below) so they match.
+
+
+================================================================
+PART 4 — CONFIGURE server.js (the only file you edit on the backend)
+================================================================
+
+Open backend/server.js in VS Code. Near the top, edit:
+
+    const DB_CONFIG = {
+      host: 'localhost',
+      port: 3306,
+      user: 'biogas_app',
+      password: 'ChangeThisPassword123!',   ← match Part 3
+      database: 'biogas_db',
+    };
+
+    const SMTP_USER = 'youremail@gmail.com';
+    const SMTP_PASS = 'xxxx xxxx xxxx xxxx';      ← Gmail App Password
+    const ALERT_EMAIL = 'operator@example.com';
+
+See PART 7 below for how to get the Gmail App Password.
+
+
+================================================================
+PART 5 — RUN THE NODE SERVER
+================================================================
+
+1. Open Command Prompt in the backend/ folder
+2. Run:
+     node server.js
+3. You should see:
+     Biogas Monitor backend running on http://0.0.0.0:5000
+
+Leave this window open the whole time you're testing/demoing —
+closing it stops the server completely.
+
+TEST IT: Open a browser and go to:
+     http://localhost:5000/data
+You should see JSON like:
+     {"status":"ok","data":null}
+(null is fine — it just means no readings exist yet)
+
+
+================================================================
+PART 6 — WIRING (same as always)
+================================================================
+
+  Component        | ESP32 Pin | Notes
+  ───────────────────────────────────────────────────────────
+  DHT22 VCC (+)    | 3.3V      | NOT 5V — will damage the sensor
+  DHT22 DATA       | GPIO 4    | Add 10kΩ resistor: DATA → 3.3V
+  DHT22 GND (-)    | GND       |
+  ───────────────────────────────────────────────────────────
+  Pressure VCC     | 5V / Vin  | MPX5010 needs 5V
+  Pressure Vout    | GPIO 34   | Input-only pin — correct for ADC
+  Pressure GND     | GND       |
+  ───────────────────────────────────────────────────────────
+  Green LED (+)    | GPIO 2    | Add 220Ω resistor in series
+  Green LED (-)    | GND       |
+  ───────────────────────────────────────────────────────────
+  Red LED (+)      | GPIO 5    | Add 220Ω resistor in series
+  Red LED (-)      | GND       |
+  ───────────────────────────────────────────────────────────
+  Buzzer (+)       | GPIO 15   | Must be an ACTIVE buzzer
+  Buzzer (-)       | GND       |
+  ───────────────────────────────────────────────────────────
+
+LED behaviour:
+  Green LED = ON whenever powered. OFF when unplugged.
+  Red LED   = OFF normally. Flickers in sync with the buzzer
+              whenever an alert fires.
+
+
+================================================================
+PART 7 — GMAIL APP PASSWORD (for email alerts)
+================================================================
+
+Your real Gmail password will NOT work here.
+
+STEP 1: Go to https://myaccount.google.com/security
+STEP 2: Turn ON "2-Step Verification" if not already on
+STEP 3: Search "App Passwords" in the search bar at the top
+STEP 4: App: Mail | Device: Other → type "ESP32 Biogas"
+STEP 5: Click Generate
+STEP 6: Copy the 16-character password (e.g. abcd efgh ijkl mnop)
+STEP 7: Paste it into SMTP_PASS in server.js — keep the spaces
+        exactly as shown
+
+
+================================================================
+PART 8 — ARDUINO IDE SETUP
+================================================================
+
+STEP 1: Install Arduino IDE — https://www.arduino.cc/en/software
+STEP 2: File → Preferences → Additional boards manager URLs:
+     https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+STEP 3: Tools → Board → Boards Manager → search "esp32" → install
+STEP 4: Tools → Board → ESP32 Arduino → DOIT ESP32 DEVKIT V1
+STEP 5: Tools → Manage Libraries → install:
+          "DHT sensor library"        by Adafruit
+          "Adafruit Unified Sensor"   by Adafruit
+
+
+================================================================
+PART 9 — CONFIGURE AND UPLOAD THE ESP32 CODE
+================================================================
+
+STEP 1: Find your computer's IP address
+  Command Prompt → type: ipconfig
+  Look for "IPv4 Address" under your WiFi adapter
+  Example: 192.168.1.42
+
+STEP 2: Open arduino/biogas_monitor.ino in Arduino IDE
+STEP 3: Edit these lines near the top:
+
+    #define WIFI_SSID     "YourWiFiName"
+    #define WIFI_PASSWORD "YourWiFiPassword"
+    #define SERVER_HOST   "192.168.1.42"     ← your IP from Step 1
+    #define SERVER_PORT   5000                ← matches server.js
+
+STEP 4: Connect ESP32 via USB, select the right Port under
+  Tools → Port, then click Upload
+
+STEP 5: Open Tools → Serial Monitor, set baud to 115200
+  You should see:
+    [WiFi] Connected! IP: ...
+    [HTTP] Saved to database OK
+  every 5 seconds (with "node server.js" still running in the
+  other terminal window)
+
+
+================================================================
+PART 10 — VIEW THE DASHBOARD
+================================================================
+
+Just double-click dashboard.html — it opens directly in your
+browser, no server needed to "host" it. It talks to your Node
+server using plain JavaScript fetch() calls.
+
+At the top of the page there's a "Backend URL" box — make sure
+it matches: http://localhost:5000
+(or http://192.168.1.42:5000 if viewing from your phone on the
+same WiFi network)
+
+
+================================================================
+PART 11 — VERIFY DATA IN MYSQL WORKBENCH
+================================================================
+
+To see the raw stored readings directly:
+1. In Workbench, open a new query tab on biogas_db
+2. Run:
+     SELECT * FROM sensor_readings ORDER BY recorded_at DESC LIMIT 20;
+3. New rows should appear every 5 seconds as the ESP32 sends data
+
+To see alert history:
+     SELECT * FROM alert_log ORDER BY triggered_at DESC;
+
+
+================================================================
+PART 12 — UNDERSTANDING THE CODE (concepts, not just syntax)
+================================================================
+
+NODE.JS / EXPRESS (server.js):
+
+  app.post('/data', async (req, res) => { ... })
+    This tells Express "run this function whenever someone sends
+    a POST request to /data". It's the JavaScript equivalent of
+    the @app.route decorator in Flask, or the if-statement check
+    in PHP — same idea, three different syntaxes.
+
+  req.body
+    Express automatically parses the JSON the ESP32 sent and
+    puts it here as a normal JavaScript object — same as
+    request.get_json() did in Flask.
+
+  const { node = 'node1', temp = 0, ... } = req.body;
+    This is "destructuring" — pulls values out of req.body into
+    separate variables, with default values (after the =) in
+    case a field is missing.
+
+  mysql.createPool(DB_CONFIG)
+    Opens a reusable pool of connections to MySQL, set up once
+    when the server starts rather than reconnecting every time.
+
+  await pool.query("INSERT INTO ... VALUES (?, ?, ...)", [values])
+    Runs a SQL command. The ? placeholders get safely filled in
+    with your JS values — same SQL-injection protection as the
+    %s placeholders in Python or the prepared statements in PHP.
+
+  res.json({...})
+    Sends a JavaScript object back as JSON — what the ESP32 or
+    dashboard receives in response.
+
+  app.listen(PORT, '0.0.0.0', () => {...})
+    Starts the server and keeps it running, listening on port
+    5000, accepting connections from any device on your network.
+
+  async / await
+    Database calls and email sending take time to complete.
+    "await" pauses that specific function until the operation
+    finishes, without freezing the whole server for other
+    requests at the same time.
+
+
+DASHBOARD (dashboard.html — unchanged from the Python version):
+
+  Still plain JavaScript, HTML, CSS — fetch() calls work exactly
+  the same way regardless of whether Flask or Express is on the
+  other end. The dashboard genuinely does not know or care which
+  backend language is running — it only knows the URL and the
+  JSON shape coming back, both of which are identical here.
+
+
+ESP32 (.ino — still C++):
+
+  http.begin(baseUrl() + "/data");
+  http.POST(payload);
+    Sends the sensor reading to whichever server is listening
+    at that address — Express and Flask both just listen for
+    HTTP requests at a URL, so this code is unchanged.
+
+
+================================================================
+PART 13 — HOW BILLING WORKS
+================================================================
+
+Billing math runs on the ESP32 (not Node), because the ESP32
+runs continuously and can track time with millis(). Node only
+runs route handlers when something asks it to — same limitation
+Flask and PHP both had.
+
+Every 5 seconds, pressure is added to a running sum. At the end
+of each billing period (1 hour by default):
+
+    average_pressure = sum_of_readings ÷ number_of_readings
+    period_bill       = average_pressure × RATE_PER_KPA
+    total_bill        += period_bill
+
+The result is sent to POST /billing, which Node saves into the
+billing_cycles table. The dashboard reads GET /billing to show
+your running total.
+
+To test quickly without waiting an hour, open the .ino file and
+temporarily change:
+
+    #define BILLING_PERIOD_MS  3600000UL   ← change to 60000
+                                              for 1-minute testing
+
+
+================================================================
+PART 14 — TROUBLESHOOTING
+================================================================
+
+"node: command not found"
+  → Node.js wasn't installed correctly, or needs a terminal
+    restart after install. Close and reopen Command Prompt.
+
+"Cannot find module 'express'"
+  → Run: npm install again, in the same folder as server.js
+    (make sure package.json is in that same folder)
+
+"Error: connect ECONNREFUSED" or "Access denied for user"
+  → MySQL Server isn't running, or the password in server.js
+    doesn't match what you set in setup_database.sql
+
+ESP32 Serial Monitor shows "[HTTP] Failed — code: -1"
+  → server.js isn't running, or SERVER_HOST has the wrong IP
+  → Phone/laptop and ESP32 must be on the SAME WiFi network
+
+Dashboard shows "Backend unreachable"
+  → Open http://localhost:5000/data directly in a browser first
+  → If that fails, the Node server isn't running — check the
+    terminal window where you ran "node server.js"
+
+Email not sending
+  → Must use a Gmail App Password, not your real password
+  → 2-Step Verification must be ON first
+
+DHT22 reads 0 or NaN
+  → Check the 10kΩ pull-up resistor between DATA and 3.3V
+  → DHT22 needs ~2 seconds after power-on before first reading
+
+ESP32 won't upload code
+  → Hold the BOOT button while clicking Upload
+  → Try a different USB cable (some are charge-only)
+================================================================

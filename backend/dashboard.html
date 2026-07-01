@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Biogas Monitor — Group 6</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #222635;
+    --border: rgba(255,255,255,0.08);
+    --text: #f0f0f0;
+    --muted: #8b8fa8;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --blue: #3b82f6;
+    --teal: #14b8a6;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    min-height: 100vh;
+    padding: 0;
+  }
+
+  /* ── Header ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, #22c55e, #14b8a6);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+  .logo h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.2px; }
+  .logo p  { font-size: 12px; color: var(--muted); margin-top: 1px; }
+
+  .header-right { display: flex; align-items: center; gap: 16px; }
+  #connection-status {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 13px; color: var(--muted);
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.3s;
+  }
+  .dot.live  { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .dot.error { background: var(--red); }
+
+
+  /* ── Main layout ── */
+  main { padding: 24px 28px; max-width: 1400px; margin: 0 auto; }
+
+  /* ── Alert banner ── */
+  #alert-banner {
+    display: none;
+    background: rgba(239,68,68,0.12);
+    border: 1px solid rgba(239,68,68,0.3);
+    border-radius: var(--radius);
+    padding: 12px 20px;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #fca5a5;
+  }
+  #alert-banner.hidden { display: none; }
+  .alert-icon { font-size: 18px; }
+
+  /* ── Metric cards ── */
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .metric-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    position: relative;
+    overflow: hidden;
+  }
+  .metric-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .metric-card.temp::before   { background: var(--amber); }
+  .metric-card.hum::before    { background: var(--blue); }
+  .metric-card.pres::before   { background: var(--teal); }
+  .metric-card.status::before { background: var(--green); }
+  .metric-card.uptime::before { background: #a78bfa; }
+
+  .metric-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .metric-value {
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -1px;
+  }
+  .metric-unit {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--muted);
+    margin-left: 2px;
+  }
+  .metric-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+  .status-ok    { color: var(--green); }
+  .status-warn  { color: var(--red); }
+
+  /* ── Charts ── */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .chart-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-bottom: 14px;
+  }
+  .chart-wrap { position: relative; height: 200px; }
+
+  /* ── Bottom grid: billing + alerts ── */
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  @media (max-width: 900px) { .bottom-grid { grid-template-columns: 1fr; } }
+
+  .panel-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .bill-total {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    color: var(--green);
+    margin-bottom: 14px;
+  }
+  .bill-total span { font-size: 14px; font-weight: 400; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left;
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  td { padding: 9px 0; border-bottom: 1px solid var(--border); color: var(--text); }
+  tr:last-child td { border-bottom: none; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .badge-ok   { background: rgba(34,197,94,0.15); color: var(--green); }
+  .badge-warn { background: rgba(239,68,68,0.15);  color: var(--red); }
+  .badge-amber { background: rgba(245,158,11,0.15); color: var(--amber); }
+
+  /* ── Footer ── */
+  footer {
+    text-align: center;
+    padding: 20px;
+    font-size: 12px;
+    color: var(--muted);
+    border-top: 1px solid var(--border);
+    margin-top: 28px;
+  }
+  #last-updated { font-size: 12px; color: var(--muted); }
+
+  .spinner {
+    width: 16px; height: 16px;
+    border: 2px solid var(--border);
+    border-top-color: var(--teal);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: inline-block;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">🔥</div>
+    <div>
+      <h1>Biogas Monitor</h1>
+    
+    </div>
+  </div>
+  <div class="header-right">
+    <div id="connection-status">
+      <div class="dot" id="status-dot"></div>
+      <span id="status-text">Not connected</span>
+    </div>
+    <span id="last-updated"></span>
+  </div>
+</header>
+
+<main>
+
+  <div id="alert-banner" class="hidden">
+    <span class="alert-icon">⚠️</span>
+    <span id="alert-text">No alert</span>
+  </div>
+
+  <div class="metric-grid">
+    <div class="metric-card temp">
+      <div class="metric-label">Temperature</div>
+      <div class="metric-value" id="m-temp">—<span class="metric-unit">°C</span></div>
+      <div class="metric-sub" id="m-temp-sub">Waiting for data…</div>
+    </div>
+    <div class="metric-card hum">
+      <div class="metric-label">Humidity</div>
+      <div class="metric-value" id="m-hum">—<span class="metric-unit">%</span></div>
+      <div class="metric-sub">DHT22 reading</div>
+    </div>
+    <div class="metric-card pres">
+      <div class="metric-label">Pressure</div>
+      <div class="metric-value" id="m-pres">—<span class="metric-unit">kPa</span></div>
+      <div class="metric-sub" id="m-pres-sub">Normal: 0.3–2.0 kPa</div>
+    </div>
+    <div class="metric-card status">
+      <div class="metric-label">System Status</div>
+      <div class="metric-value" style="font-size:22px; padding-top:4px;" id="m-status">—</div>
+      <div class="metric-sub" id="m-node">node1</div>
+    </div>
+    <div class="metric-card uptime">
+      <div class="metric-label">Uptime</div>
+      <div class="metric-value" id="m-uptime">—<span class="metric-unit">s</span></div>
+      <div class="metric-sub">ESP32 alive time</div>
+    </div>
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-card">
+      <div class="chart-title">Temperature history (°C)</div>
+      <div class="chart-wrap">
+        <canvas id="tempChart" role="img" aria-label="Temperature history chart">Temperature readings over time.</canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Pressure history (kPa)</div>
+      <div class="chart-wrap">
+        <canvas id="presChart" role="img" aria-label="Pressure history chart">Pressure readings over time.</canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-grid">
+    <div class="panel-card">
+      <div class="panel-title">
+        <span>Billing summary</span>
+        <span id="billing-cycles" style="font-size:12px; font-weight:400">0 cycles</span>
+      </div>
+      <div class="bill-total" id="bill-total">0.00 <span>TZS total</span></div>
+      <table>
+        <thead>
+          <tr>
+            <th>Cycle</th>
+            <th>Avg pressure</th>
+            <th>Period bill</th>
+            <th>Time</th>
+          </tr>
+        </thead>
+        <tbody id="billing-table">
+          <tr><td colspan="4" style="color:var(--muted); text-align:center; padding:20px 0">No billing cycles yet</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-title">
+        <span>Recent alerts</span>
+        <span id="alert-count" style="font-size:12px; font-weight:400">0 alerts</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Type</th>
+            <th>Temp</th>
+            <th>Pressure</th>
+            <th>Time</th>
+            <th>Email</th>
+          </tr>
+        </thead>
+        <tbody id="alerts-table">
+          <tr><td colspan="5" style="color:var(--muted); text-align:center; padding:20px 0">No alerts logged</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  Biogas Monitor Dashboard
+</footer>
+
+<script>
+// The dashboard is served BY the backend (see app.get('/', ...) in
+// server_mqtt.js), so it always lives at the same origin as its own
+// API. No manual URL entry needed — just use where the page itself
+// was loaded from.
+const backendUrl = window.location.origin;
+let tempChart, presChart;
+let pollInterval = null;
+
+const $ = id => document.getElementById(id);
+
+// ── Chart setup ──
+function makeChart(canvasId, label, color, yLabel) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [{
+        label,
+        data: [],
+        borderColor: color,
+        backgroundColor: color + '18',
+        borderWidth: 2,
+        pointRadius: 3,
+        pointBackgroundColor: color,
+        tension: 0.3,
+        fill: true,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: {
+          ticks: { color: '#8b8fa8', font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 },
+          grid: { color: 'rgba(255,255,255,0.05)' }
+        },
+        y: {
+          ticks: { color: '#8b8fa8', font: { size: 11 } },
+          grid: { color: 'rgba(255,255,255,0.05)' },
+          title: { display: true, text: yLabel, color: '#8b8fa8', font: { size: 11 } }
+        }
+      }
+    }
+  });
+}
+
+tempChart = makeChart('tempChart', 'Temperature', '#f59e0b', '°C');
+presChart = makeChart('presChart', 'Pressure',    '#14b8a6', 'kPa');
+
+// ── Fetch helpers ──
+async function fetchJSON(path) {
+  const r = await fetch(backendUrl + path, {
+    headers: { 'ngrok-skip-browser-warning': 'true' }
+  });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+function fmt(ts) {
+  const d = new Date(ts);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function alertBadge(type) {
+  if (type === 'OK') return `<span class="badge badge-ok">OK</span>`;
+  if (type.includes('HIGH')) return `<span class="badge badge-warn">${type}</span>`;
+  return `<span class="badge badge-amber">${type}</span>`;
+}
+
+// ── Update live reading ──
+async function updateLatest() {
+  const d = await fetchJSON('/data');
+  const r = d.data;
+  if (!r) return;
+
+  $('m-temp').innerHTML = `${parseFloat(r.temperature).toFixed(1)}<span class="metric-unit">°C</span>`;
+  $('m-hum').innerHTML  = `${parseFloat(r.humidity).toFixed(0)}<span class="metric-unit">%</span>`;
+  $('m-pres').innerHTML = `${parseFloat(r.pressure).toFixed(3)}<span class="metric-unit">kPa</span>`;
+  $('m-uptime').innerHTML = `${r.uptime_s}<span class="metric-unit">s</span>`;
+  $('m-node').textContent = r.node;
+
+  const isOk = r.alert === 'OK';
+  $('m-status').innerHTML = isOk
+    ? `<span class="status-ok">● OK</span>`
+    : `<span class="status-warn">⚠ ${r.alert}</span>`;
+
+  $('m-temp-sub').textContent = r.temperature > 45 ? '⚠ Above max (45°C)' : r.temperature < 20 ? '⚠ Below min (20°C)' : 'Normal range 20–45°C';
+  $('m-pres-sub').textContent = r.pressure > 2.0 ? '⚠ High pressure' : r.pressure < 0.3 ? '⚠ Low pressure' : 'Normal: 0.3–2.0 kPa';
+
+  const banner = $('alert-banner');
+  if (!isOk) {
+    $('alert-text').textContent = `ALERT on ${r.node}: ${r.alert} — Temp ${parseFloat(r.temperature).toFixed(1)}°C, Pressure ${parseFloat(r.pressure).toFixed(3)} kPa`;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
+// ── Update charts ──
+async function updateHistory() {
+  const d = await fetchJSON('/history?limit=30');
+  const rows = d.data || [];
+  const labels = rows.map(r => fmt(r.recorded_at));
+  const temps  = rows.map(r => parseFloat(r.temperature));
+  const pres   = rows.map(r => parseFloat(r.pressure));
+
+  tempChart.data.labels = labels;
+  tempChart.data.datasets[0].data = temps;
+  tempChart.update('none');
+
+  presChart.data.labels = labels;
+  presChart.data.datasets[0].data = pres;
+  presChart.update('none');
+}
+
+// ── Update billing ──
+async function updateBilling() {
+  const d = await fetchJSON('/billing');
+  $('bill-total').innerHTML = `${parseFloat(d.total || 0).toFixed(2)} <span>TZS total</span>`;
+  const cycles = d.cycles || [];
+  $('billing-cycles').textContent = `${cycles.length} cycle${cycles.length !== 1 ? 's' : ''}`;
+  if (!cycles.length) return;
+  $('billing-table').innerHTML = cycles.slice(-5).reverse().map(c => `
+    <tr>
+      <td>#${c.cycle_number}</td>
+      <td>${parseFloat(c.avg_pressure).toFixed(3)} kPa</td>
+      <td>${parseFloat(c.period_bill).toFixed(2)} TZS</td>
+      <td>${fmt(c.period_start)}</td>
+    </tr>`).join('');
+}
+
+// ── Update alerts ──
+async function updateAlerts() {
+  const d = await fetchJSON('/alerts');
+  const rows = d.data || [];
+  $('alert-count').textContent = `${rows.length} alert${rows.length !== 1 ? 's' : ''}`;
+  if (!rows.length) return;
+  $('alerts-table').innerHTML = rows.slice(0, 8).map(a => `
+    <tr>
+      <td>${alertBadge(a.alert_type)}</td>
+      <td>${parseFloat(a.temperature).toFixed(1)}°C</td>
+      <td>${parseFloat(a.pressure).toFixed(3)} kPa</td>
+      <td>${fmt(a.triggered_at)}</td>
+      <td>${a.email_sent ? '✅' : '—'}</td>
+    </tr>`).join('');
+}
+
+// ── Status indicator ──
+function setStatus(state, text) {
+  const dot = $('status-dot');
+  dot.className = 'dot ' + state;
+  $('status-text').textContent = text;
+}
+
+// ── Main poll cycle ──
+async function poll() {
+  try {
+    await Promise.all([updateLatest(), updateHistory(), updateBilling(), updateAlerts()]);
+    setStatus('live', 'Live');
+    $('last-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+  } catch (err) {
+    setStatus('error', 'Connection failed');
+    console.warn('[Dashboard] Poll error:', err);
+  }
+}
+
+function startPolling() {
+  if (pollInterval) clearInterval(pollInterval);
+  setStatus('', 'Connecting…');
+  poll();
+  pollInterval = setInterval(poll, 5000);
+}
+
+startPolling();
+</script>
+</body>
+</html>
