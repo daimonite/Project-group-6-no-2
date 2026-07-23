@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Biogas Monitor — Admin</title>
+<link rel="stylesheet" href="css/theme.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  .chart-wrap { position: relative; height: 190px; }
+  .gauge-row { display: flex; justify-content: space-around; padding: 6px 0 4px; }
+  .section-heading { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); margin: 26px 0 12px; }
+  .section-heading:first-child { margin-top: 0; }
+  .nav-badge { margin-left: auto; background: var(--brick); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px; }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <span class="flame">🔥</span>
+      <div><h1>Biogas Monitor</h1><p>Admin Console</p></div>
+    </div>
+    <nav class="nav-group">
+      <div class="nav-item active" data-view="view-dashboard"><span class="ic">▦</span> Dashboard</div>
+      <div class="nav-item" data-view="view-households"><span class="ic">🏠</span> Households</div>
+      <div class="nav-item" data-view="view-faults"><span class="ic">⚠</span> Faults <span class="nav-badge" id="faults-badge" style="display:none;"></span></div>
+      <div class="nav-item" data-view="view-maintenance"><span class="ic">🛠</span> Maintenance <span class="nav-badge" id="maint-badge" style="display:none;"></span></div>
+      <div class="nav-item" data-view="view-billing"><span class="ic">💵</span> Billing</div>
+      <div class="nav-item" data-view="view-alerts"><span class="ic">🔔</span> Alerts</div>
+      <div class="nav-item" data-view="view-notifications"><span class="ic">📩</span> Notifications <span class="nav-badge" id="notif-badge" style="display:none;"></span></div>
+      <div class="nav-item" id="nav-reports"><span class="ic">📊</span> Reports</div>
+      <div class="nav-item" data-view="view-settings"><span class="ic">⚙</span> Settings</div>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="nav-item" id="logout-btn"><span class="ic">⏻</span> Log out</div>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <div><h2 id="page-title">Dashboard</h2><p id="page-sub">Plant-wide overview</p></div>
+      <div class="user-chip">
+        <div class="avatar" id="avatar-initial">A</div>
+        <span id="current-user-name"></span>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <!-- ============ DASHBOARD ============ -->
+      <section id="view-dashboard" class="view active">
+        <div class="grid grid-4">
+          <div class="card metric"><div class="label">Total nodes</div><div class="value" id="m-total-nodes">—</div></div>
+          <div class="card metric"><div class="label">Online</div><div class="value" id="m-online-nodes">—</div><div class="sub good">reporting in the last 10 min</div></div>
+          <div class="card metric"><div class="label">Open faults</div><div class="value" id="m-faults">—</div></div>
+          <div class="card metric"><div class="label">Revenue this month</div><div class="value" id="m-revenue">—</div></div>
+        </div>
+
+        <div class="section-heading">Trends</div>
+        <div class="grid grid-2">
+          <div class="card card-pad"><div class="card-title">Temperature (°C)</div><div class="chart-wrap"><canvas id="tempChart"></canvas></div></div>
+          <div class="card card-pad"><div class="card-title">Pressure (kPa)</div><div class="chart-wrap"><canvas id="presChart"></canvas></div></div>
+        </div>
+
+        <div class="section-heading">Live plant status</div>
+        <div class="card card-pad">
+          <table>
+            <thead><tr><th>Household</th><th>Node</th><th>Status</th><th>Pressure</th><th>Temp</th><th>Humidity</th><th>Last seen</th></tr></thead>
+            <tbody id="live-status-table"><tr><td colspan="7" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ HOUSEHOLDS ============ -->
+      <section id="view-households" class="view">
+        <div class="card card-pad" style="margin-bottom:16px;">
+          <div class="card-title">Register a new household</div>
+          <form id="add-household-form" style="display:flex; gap:10px; flex-wrap:wrap;">
+            <input type="text" id="new-household-name" placeholder="Household name" required style="flex:1; min-width:160px;">
+            <input type="text" id="new-node-id" placeholder="Node ID (e.g. node2)" required style="flex:1; min-width:140px;">
+            <button type="submit" class="btn btn-primary">Add household</button>
+          </form>
+        </div>
+        <div class="card card-pad">
+          <div class="card-title">All households</div>
+          <table>
+            <thead><tr><th>Household</th><th>Node</th><th>Status</th><th>Last seen</th><th>Latest alert</th><th>Rate (TZS/kPa)</th><th>Total billed</th><th>Actions</th></tr></thead>
+            <tbody id="households-table"><tr><td colspan="8" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ FAULTS ============ -->
+      <section id="view-faults" class="view">
+        <div class="card card-pad">
+          <div class="card-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Open faults</span>
+            <button class="btn btn-danger btn-sm" id="resolve-all-btn">Resolve all</button>
+          </div>
+          <table>
+            <thead><tr><th>Household</th><th>Node</th><th>Type</th><th>Temp</th><th>Pressure</th><th>Reported</th><th>Actions</th></tr></thead>
+            <tbody id="faults-table"><tr><td colspan="7" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ MAINTENANCE ============ -->
+      <section id="view-maintenance" class="view">
+        <div class="card card-pad">
+          <div class="card-title">Maintenance requests</div>
+          <table>
+            <thead><tr><th>Household</th><th>Node</th><th>Problem</th><th>Priority</th><th>Status</th><th>Submitted</th><th>Actions</th></tr></thead>
+            <tbody id="maintenance-table"><tr><td colspan="7" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ BILLING ============ -->
+      <section id="view-billing" class="view">
+        <div class="grid grid-3" style="margin-bottom:16px;">
+          <div class="card metric"><div class="label">Total billed (all-time)</div><div class="value" id="bill-total">—</div></div>
+          <div class="card metric"><div class="label">Billing cycles logged</div><div class="value" id="bill-count">—</div></div>
+        </div>
+        <div class="card card-pad">
+          <div class="card-title">Recent billing cycles</div>
+          <table>
+            <thead><tr><th>Node</th><th>Cycle</th><th>Avg pressure</th><th>Period bill</th><th>Running total</th><th>Date</th></tr></thead>
+            <tbody id="billing-table"><tr><td colspan="6" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ ALERTS ============ -->
+      <section id="view-alerts" class="view">
+        <div class="card card-pad">
+          <div class="card-title">Alert history (all households)</div>
+          <table>
+            <thead><tr><th>Node</th><th>Type</th><th>Temp</th><th>Pressure</th><th>Time</th><th>Email sent</th><th>Resolved</th></tr></thead>
+            <tbody id="alerts-history-table"><tr><td colspan="7" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ NOTIFICATIONS ============ -->
+      <section id="view-notifications" class="view">
+        <div class="card card-pad">
+          <div class="card-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Notifications</span>
+            <button class="btn btn-ghost btn-sm" id="clear-notifications-btn">Clear all</button>
+          </div>
+          <table>
+            <thead><tr><th>Type</th><th>Message</th><th>Time</th></tr></thead>
+            <tbody id="notifications-table"><tr><td colspan="3" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ SETTINGS ============ -->
+      <section id="view-settings" class="view">
+        <div class="card card-pad" style="max-width:480px;">
+          <div class="card-title">Account</div>
+          <p style="font-size:13px; color:var(--ink-muted); margin-bottom:16px;">Signed in as <strong id="settings-name"></strong> (<span id="settings-email"></span>)</p>
+          <p style="font-size:12.5px; color:var(--ink-muted);">Password changes and notification preferences aren't wired up yet — this panel is a placeholder for now.</p>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<script src="js/auth-guard.js"></script>
+<script src="js/gauge.js"></script>
+<script>
+let tempChart, presChart;
+
+function makeChart(canvasId, color, yLabel) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets: [{ data: [], borderColor: color, backgroundColor: color + '1A', borderWidth: 2, pointRadius: 2, tension: 0.3, fill: true }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#5B6B60', font: { size: 10 }, maxTicksLimit: 8 }, grid: { color: '#E1E8DC' } },
+        y: { ticks: { color: '#5B6B60', font: { size: 11 } }, grid: { color: '#E1E8DC' }, title: { display: true, text: yLabel, color: '#5B6B60', font: { size: 11 } } }
+      }
+    }
+  });
+}
+
+function fmt(ts) {
+  if (!ts) return '—';
+  return new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+function statusBadge(status) {
+  const map = { active: ['badge-good','Active'], suspended: ['badge-bad','Suspended'], pending: ['badge-warn','Pending'] };
+  const [cls, text] = map[status] || ['badge-neutral', status];
+  return `<span class="badge ${cls}"><span class="badge-dot"></span>${text}</span>`;
+}
+function priorityBadge(p) {
+  const map = { high: 'badge-bad', medium: 'badge-warn', low: 'badge-neutral' };
+  return `<span class="badge ${map[p] || 'badge-neutral'}">${p}</span>`;
+}
+function reqStatusBadge(s) {
+  const map = { pending: ['badge-warn','Pending'], in_progress: ['badge-neutral','In progress'], resolved: ['badge-good','Resolved'] };
+  const [cls, text] = map[s] || ['badge-neutral', s];
+  return `<span class="badge ${cls}">${text}</span>`;
+}
+
+async function fetchJSON(path, options = {}) {
+  const r = await fetch(backendUrl + path, { credentials: 'include', ...options });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.message || 'Request failed');
+  return data;
+}
+
+// ---------- Navigation ----------
+document.querySelectorAll('.nav-item[data-view]').forEach(item => {
+  item.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item[data-view]').forEach(i => i.classList.remove('active'));
+    item.classList.add('active');
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById(item.dataset.view).classList.add('active');
+    document.getElementById('page-title').textContent = item.textContent.trim().replace(/\d+$/, '').trim();
+  });
+});
+document.getElementById('nav-reports').addEventListener('click', () => { window.location.href = 'reports.html'; });
+
+// ---------- Dashboard ----------
+async function loadDashboard() {
+  try {
+    const [dataRes, householdsRes] = await Promise.all([fetchJSON('/data'), fetchJSON('/households')]);
+    const households = householdsRes.data || [];
+
+    const online = households.filter(h => h.last_seen && (Date.now() - new Date(h.last_seen).getTime()) < 10 * 60 * 1000).length;
+    document.getElementById('m-total-nodes').textContent = households.length;
+    document.getElementById('m-online-nodes').textContent = online;
+
+    document.getElementById('live-status-table').innerHTML = households.length
+      ? households.map(h => {
+          const isOnline = h.last_seen && (Date.now() - new Date(h.last_seen).getTime()) < 10 * 60 * 1000;
+          return `<tr>
+            <td>${h.household_name}</td>
+            <td class="mono">${h.node_id}</td>
+            <td>${isOnline ? '<span class="badge badge-good"><span class="badge-dot"></span>Online</span>' : '<span class="badge badge-bad"><span class="badge-dot"></span>Offline</span>'}</td>
+            <td class="mono">${h.latest_pressure != null ? parseFloat(h.latest_pressure).toFixed(3) + ' kPa' : '—'}</td>
+            <td class="mono">${h.latest_temperature != null ? parseFloat(h.latest_temperature).toFixed(1) + '°C' : '—'}</td>
+            <td class="mono">${h.latest_humidity != null ? parseFloat(h.latest_humidity).toFixed(0) + '%' : '—'}</td>
+            <td>${fmt(h.last_seen)}</td>
+          </tr>`;
+        }).join('')
+      : `<tr><td colspan="7" class="empty-row">No households registered yet</td></tr>`;
+  } catch (err) { console.warn('dashboard load failed', err); }
+}
+
+async function loadCharts() {
+  try {
+    const d = await fetchJSON('/history?limit=30');
+    const rows = d.data || [];
+    const labels = rows.map(r => fmt(r.recorded_at));
+    tempChart.data.labels = labels;
+    tempChart.data.datasets[0].data = rows.map(r => parseFloat(r.temperature));
+    tempChart.update('none');
+    presChart.data.labels = labels;
+    presChart.data.datasets[0].data = rows.map(r => parseFloat(r.pressure));
+    presChart.update('none');
+  } catch (err) { console.warn('charts load failed', err); }
+}
+
+async function loadFaultsCount() {
+  try {
+    const d = await fetchJSON('/faults');
+    const count = (d.data || []).length;
+    document.getElementById('m-faults').textContent = count;
+    const badge = document.getElementById('faults-badge');
+    if (count > 0) { badge.style.display = 'inline-block'; badge.textContent = count; } else { badge.style.display = 'none'; }
+  } catch (err) { console.warn('faults count load failed', err); }
+}
+
+async function loadRevenue() {
+  try {
+    const monthNow = new Date().toISOString().slice(0, 7);
+    const d = await fetchJSON(`/reports/${monthNow}`).catch(() => null);
+    document.getElementById('m-revenue').textContent = d && d.plant ? `${parseFloat(d.plant.total_billed).toFixed(0)} TZS` : '—';
+  } catch (err) { document.getElementById('m-revenue').textContent = '—'; }
+}
+
+// ---------- Households ----------
+async function loadHouseholds() {
+  try {
+    const d = await fetchJSON('/households');
+    const rows = d.data || [];
+    document.getElementById('households-table').innerHTML = rows.length
+      ? rows.map(h => `
+        <tr>
+          <td>${h.household_name}</td>
+          <td class="mono">${h.node_id}</td>
+          <td>${statusBadge(h.connection_status)}</td>
+          <td>${fmt(h.last_seen)}</td>
+          <td>${h.latest_alert && h.latest_alert !== 'OK' ? `⚠ ${h.latest_alert}` : '—'}</td>
+          <td>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="number" step="0.01" min="0" class="rate-input" data-id="${h.id}" value="${parseFloat(h.rate_per_kpa).toFixed(2)}" style="width:90px; padding:6px 8px;">
+              <button class="btn btn-ghost btn-sm save-rate-btn" data-id="${h.id}">Save</button>
+            </div>
+          </td>
+          <td class="mono">${parseFloat(h.total_bill || 0).toFixed(2)} TZS</td>
+          <td>
+            ${h.connection_status !== 'active' ? `<button class="btn btn-ghost btn-sm status-btn" data-id="${h.id}" data-status="active">Approve</button>` : ''}
+            ${h.connection_status !== 'suspended' ? `<button class="btn btn-danger btn-sm status-btn" data-id="${h.id}" data-status="suspended">Suspend</button>` : ''}
+          </td>
+        </tr>`).join('')
+      : `<tr><td colspan="8" class="empty-row">No households registered yet</td></tr>`;
+
+    document.querySelectorAll('.status-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        try {
+          await fetchJSON(`/households/${btn.dataset.id}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ connection_status: btn.dataset.status }),
+          });
+          loadHouseholds();
+        } catch (err) { alert(err.message); }
+      });
+    });
+
+    document.querySelectorAll('.save-rate-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const input = document.querySelector(`.rate-input[data-id="${btn.dataset.id}"]`);
+        try {
+          await fetchJSON(`/households/${btn.dataset.id}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rate_per_kpa: input.value }),
+          });
+          btn.textContent = 'Saved';
+          setTimeout(() => { btn.textContent = 'Save'; }, 1200);
+        } catch (err) { alert(err.message); }
+      });
+    });
+  } catch (err) { console.warn('households load failed', err); }
+}
+
+document.getElementById('add-household-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const household_name = document.getElementById('new-household-name').value.trim();
+  const node_id = document.getElementById('new-node-id').value.trim();
+  try {
+    await fetchJSON('/households', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ household_name, node_id }),
+    });
+    document.getElementById('new-household-name').value = '';
+    document.getElementById('new-node-id').value = '';
+    loadHouseholds();
+  } catch (err) { alert(err.message); }
+});
+
+// ---------- Faults ----------
+async function loadFaults() {
+  try {
+    const d = await fetchJSON('/faults');
+    const rows = d.data || [];
+    document.getElementById('faults-table').innerHTML = rows.length
+      ? rows.map(f => `
+        <tr>
+          <td>${f.household_name || '—'}</td>
+          <td class="mono">${f.node}</td>
+          <td>${f.alert_type}</td>
+          <td class="mono">${parseFloat(f.temperature).toFixed(1)}°C</td>
+          <td class="mono">${parseFloat(f.pressure).toFixed(3)} kPa</td>
+          <td>${fmt(f.triggered_at)}</td>
+          <td><button class="btn btn-ghost btn-sm" data-id="${f.id}">Mark resolved</button></td>
+        </tr>`).join('')
+      : `<tr><td colspan="7" class="empty-row">No open faults 🎉</td></tr>`;
+
+    document.querySelectorAll('#faults-table button').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        try {
+          await fetchJSON(`/faults/${btn.dataset.id}`, { method: 'PATCH' });
+          loadFaults(); loadFaultsCount();
+        } catch (err) { alert(err.message); }
+      });
+    });
+  } catch (err) { console.warn('faults load failed', err); }
+}
+
+document.getElementById('resolve-all-btn').addEventListener('click', async () => {
+  if (!confirm('Mark every open fault as resolved? This cannot be undone.')) return;
+  try {
+    const d = await fetchJSON('/faults/resolve-all', { method: 'PATCH' });
+    loadFaults(); loadFaultsCount();
+    alert(`Cleared ${d.cleared} fault(s).`);
+  } catch (err) { alert(err.message); }
+});
+
+async function loadAdminNotifications() {
+  try {
+    const d = await fetchJSON('/notifications');
+    const rows = d.data || [];
+    const unread = rows.filter(n => !n.is_read).length;
+    const badge = document.getElementById('notif-badge');
+    if (unread > 0) { badge.style.display = 'inline-block'; badge.textContent = unread; } else { badge.style.display = 'none'; }
+
+    document.getElementById('notifications-table').innerHTML = rows.length
+      ? rows.map(n => `<tr><td>${n.type}</td><td>${n.message}</td><td>${fmt(n.created_at)}</td></tr>`).join('')
+      : `<tr><td colspan="3" class="empty-row">No notifications</td></tr>`;
+
+    if (rows.length) await fetchJSON('/notifications/read-all', { method: 'POST' });
+  } catch (err) { console.warn('notifications load failed', err); }
+}
+
+document.getElementById('clear-notifications-btn').addEventListener('click', async () => {
+  if (!confirm('Clear all notifications? This cannot be undone.')) return;
+  try {
+    await fetchJSON('/notifications/clear', { method: 'DELETE' });
+    loadAdminNotifications();
+  } catch (err) { alert(err.message); }
+});
+
+// ---------- Maintenance ----------
+async function loadMaintenance() {
+  try {
+    const d = await fetchJSON('/maintenance');
+    const rows = d.data || [];
+    const pendingCount = rows.filter(r => r.status !== 'resolved').length;
+    const badge = document.getElementById('maint-badge');
+    if (pendingCount > 0) { badge.style.display = 'inline-block'; badge.textContent = pendingCount; } else { badge.style.display = 'none'; }
+
+    document.getElementById('maintenance-table').innerHTML = rows.length
+      ? rows.map(m => `
+        <tr>
+          <td>${m.household_name}</td>
+          <td class="mono">${m.node_id}</td>
+          <td>${m.problem_type}</td>
+          <td>${priorityBadge(m.priority)}</td>
+          <td>${reqStatusBadge(m.status)}</td>
+          <td>${fmt(m.created_at)}</td>
+          <td>
+            <select data-id="${m.id}" class="status-select" style="width:auto; padding:5px 8px; font-size:12px;">
+              <option value="pending" ${m.status==='pending'?'selected':''}>Pending</option>
+              <option value="in_progress" ${m.status==='in_progress'?'selected':''}>In progress</option>
+              <option value="resolved" ${m.status==='resolved'?'selected':''}>Resolved</option>
+            </select>
+          </td>
+        </tr>`).join('')
+      : `<tr><td colspan="7" class="empty-row">No maintenance requests yet</td></tr>`;
+
+    document.querySelectorAll('.status-select').forEach(sel => {
+      sel.addEventListener('change', async () => {
+        try {
+          await fetchJSON(`/maintenance/${sel.dataset.id}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: sel.value }),
+          });
+          loadMaintenance();
+        } catch (err) { alert(err.message); }
+      });
+    });
+  } catch (err) { console.warn('maintenance load failed', err); }
+}
+
+// ---------- Billing ----------
+async function loadBilling() {
+  try {
+    const d = await fetchJSON('/billing');
+    document.getElementById('bill-total').textContent = `${parseFloat(d.total || 0).toFixed(0)} TZS`;
+    const cycles = d.cycles || [];
+    document.getElementById('bill-count').textContent = cycles.length;
+    document.getElementById('billing-table').innerHTML = cycles.length
+      ? cycles.slice(-20).reverse().map(c => `
+        <tr>
+          <td class="mono">${c.node}</td>
+          <td>#${c.cycle_number}</td>
+          <td class="mono">${parseFloat(c.avg_pressure).toFixed(3)} kPa</td>
+          <td class="mono">${parseFloat(c.period_bill).toFixed(2)} TZS</td>
+          <td class="mono">${parseFloat(c.total_bill).toFixed(2)} TZS</td>
+          <td>${fmt(c.period_start)}</td>
+        </tr>`).join('')
+      : `<tr><td colspan="6" class="empty-row">No billing cycles logged yet</td></tr>`;
+  } catch (err) { console.warn('billing load failed', err); }
+}
+
+// ---------- Alerts ----------
+async function loadAlertsHistory() {
+  try {
+    const d = await fetchJSON('/alerts');
+    const rows = d.data || [];
+    document.getElementById('alerts-history-table').innerHTML = rows.length
+      ? rows.map(a => `
+        <tr>
+          <td class="mono">${a.node}</td>
+          <td>${a.alert_type}</td>
+          <td class="mono">${parseFloat(a.temperature).toFixed(1)}°C</td>
+          <td class="mono">${parseFloat(a.pressure).toFixed(3)} kPa</td>
+          <td>${fmt(a.triggered_at)}</td>
+          <td>${a.email_sent ? '✅' : '—'}</td>
+          <td>${a.resolved ? '<span class="badge badge-good">Resolved</span>' : '<span class="badge badge-warn">Open</span>'}</td>
+        </tr>`).join('')
+      : `<tr><td colspan="7" class="empty-row">No alerts logged</td></tr>`;
+  } catch (err) { console.warn('alerts load failed', err); }
+}
+
+guardPage('admin').then(user => {
+  if (!user) return;
+  document.getElementById('avatar-initial').textContent = user.full_name.charAt(0).toUpperCase();
+  document.getElementById('current-user-name').textContent = user.full_name;
+  document.getElementById('settings-name').textContent = user.full_name;
+  document.getElementById('settings-email').textContent = user.email;
+
+  tempChart = makeChart('tempChart', '#C97A2B', '°C');
+  presChart = makeChart('presChart', '#1F6D45', 'kPa');
+
+  const refresh = () => Promise.all([
+    loadDashboard(), loadCharts(), loadFaultsCount(), loadRevenue(),
+    loadHouseholds(), loadFaults(), loadMaintenance(), loadBilling(), loadAlertsHistory(), loadAdminNotifications(),
+  ]);
+  refresh();
+  setInterval(refresh, 10000);
+});
+</script>
+</body>
+</html>

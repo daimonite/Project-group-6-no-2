@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Biogas Monitor — Staff Registration</title>
+<link rel="stylesheet" href="css/theme.css">
+</head>
+<body>
+
+<div class="auth-shell">
+  <div class="auth-form-col" style="flex: 1; margin: 0 auto;">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="flame">🔥</span>
+        <div><h1>Biogas Monitor</h1><p>Management System</p></div>
+      </div>
+
+      <h2 class="auth-title">Staff registration</h2>
+      <p class="auth-sub">For cooperative operators and research/ministry partners only.</p>
+
+      <form id="register-form">
+        <label for="full_name">Full name</label>
+        <input type="text" id="full_name" required placeholder="Your full name">
+
+        <label for="email">Email</label>
+        <input type="email" id="email" required autocomplete="email" placeholder="you@email.com">
+
+        <label for="password">Password</label>
+        <input type="password" id="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+
+        <label for="role">Account type</label>
+        <select id="role" required>
+          <option value="" disabled selected>Select account type…</option>
+          <option value="admin">Cooperative Operator (admin)</option>
+          <option value="research">Research / Ministry Partner</option>
+        </select>
+
+        <div id="msg" class="msg-box"></div>
+
+        <button type="submit" class="btn btn-primary" id="submit-btn" style="width:100%; justify-content:center; margin-top:22px;">Create account</button>
+      </form>
+
+      <div class="auth-footer">Already have an account? <a href="login.html">Log in</a></div>
+      <div class="auth-footer" style="margin-top:6px;">Connecting a household instead? <a href="register.html">Register a household</a></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const backendUrl = window.location.origin;
+const form = document.getElementById('register-form');
+const msg = document.getElementById('msg');
+const submitBtn = document.getElementById('submit-btn');
+
+function showMsg(text, type) {
+  msg.textContent = text;
+  msg.className = `msg-box msg-${type}`;
+  msg.style.display = 'block';
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  msg.style.display = 'none';
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Creating account…';
+
+  const body = {
+    full_name: document.getElementById('full_name').value.trim(),
+    email: document.getElementById('email').value.trim(),
+    password: document.getElementById('password').value,
+    role: document.getElementById('role').value,
+  };
+
+  try {
+    const r = await fetch(backendUrl + '/auth/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include', body: JSON.stringify(body),
+    });
+    const data = await r.json();
+
+    if (!r.ok) {
+      showMsg(data.message || 'Registration failed.', 'error');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Create account';
+      return;
+    }
+
+    showMsg('Account created. Redirecting to login…', 'success');
+    setTimeout(() => { window.location.href = 'login.html'; }, 1200);
+  } catch (err) {
+    showMsg('Could not reach the server. Is the backend running?', 'error');
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Create account';
+  }
+});
+</script>
+</body>
+</html>

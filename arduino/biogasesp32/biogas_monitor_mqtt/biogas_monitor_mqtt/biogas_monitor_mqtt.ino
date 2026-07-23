@@ -18,6 +18,11 @@
  *    Green LED       → GPIO 2   (ON = powered up)
  *    Red LED         → GPIO 5   (flickers on alert)
  *    Buzzer          → GPIO 15
+ *    Usage switch    → GPIO 27  (momentary push button, springs back —
+ *                                 each press TOGGLES gas-in-use state
+ *                                 in software; wired with internal
+ *                                 pulldown so it reads LOW/idle when
+ *                                 not pressed)
  *
  *  WIRING (HX710B breakout board → ESP32):
  *    VCC   → 3.3 V
@@ -45,8 +50,8 @@
 //  ★ CHANGE THESE ★
 // ================================================================
 
-#define WIFI_SSID       "K_D"
-#define WIFI_PASSWORD   "mtandao29"
+#define WIFI_SSID       "Iphone"
+#define WIFI_PASSWORD   "daimonite29"
 
 #define MQTT_BROKER     "79fa138d456b4b33a603bdfe099727e4.s1.eu.hivemq.cloud"
 #define MQTT_PORT       8883
@@ -65,12 +70,23 @@
 #define LED_GREEN      2
 #define LED_RED        5
 #define BUZZER_PIN     15
+#define USAGE_SWITCH_PIN 27   // Momentary push button (springs back) — each press
+                              // TOGGLES gas-in-use state in software (see checkUsageSwitch())
 
 // ================================================================
 //  PRESSURE CALIBRATION  (MPS20N0040D + HX710B)
 //
-//  WARNING: THESE ARE PLACEHOLDER VALUES.
-//  Pressure readings will be wrong until you calibrate.
+//  ZERO_OFFSET below is measured from YOUR actual sensor (good).
+//  SCALE_FACTOR is an APPROXIMATION based on community-tested values
+//  for this exact sensor+ADC combo (MPS20N0040D + HX710B), since no
+//  calibration reference (manometer, known weight/pressure) was
+//  available. Individual sensor units can vary — some real-world
+//  tests found factors ranging roughly 170,000–710,000 counts/kPa
+//  between "identical" units — so treat these pressure numbers as
+//  reasonably-scaled estimates, good for trends and demos, not as
+//  lab-accurate values. If you get access to any known reference
+//  pressure later (even blowing into a tube at a measured PSI, or a
+//  water column), follow the steps below to tighten this up.
 //
 //  HOW TO CALIBRATE (one-time, ~5 minutes):
 //    1. Upload this sketch, open Serial Monitor (115200 baud)
@@ -84,8 +100,18 @@
 //    4. Replace both values below and re-upload
 // ================================================================
 
-#define ZERO_OFFSET    50000L      // Raw ADC at zero pressure  ← PLACEHOLDER
-#define SCALE_FACTOR   200000.0f   // ADC counts per 1 kPa      ← PLACEHOLDER
+#define ZERO_OFFSET    -2458017L   // Raw ADC at zero pressure  ← set from your Serial Monitor
+#define SCALE_FACTOR   710000.0f   // ADC counts per 1 kPa      ← APPROXIMATE, not calibrated to your exact unit (see note below)
+
+// ================================================================
+//  TEMPERATURE CALIBRATION (DHT22)
+//
+//  If your DHT22 reads consistently high/low compared to a real
+//  thermometer at the same spot, set this offset to correct it.
+//  Example: sensor shows 42.0 but real temp is 34.0 → offset = -8.0
+// ================================================================
+
+#define TEMP_OFFSET_C   -9.0f      // ← set this after testing against a real thermometer
 
 // ================================================================
 //  ALERT THRESHOLDS
@@ -99,9 +125,16 @@
 // ================================================================
 //  BILLING
 // ================================================================
+//  CHANGED: this sketch used to compute the actual TZS amount here
+//  (avgPressure * RATE_PER_KPA) and publish a finished bill. That
+//  meant changing anyone's price required re-flashing their board.
+//  Now this sketch only reports a raw measurement — the pressure
+//  drop that happened specifically WHILE the usage switch was ON
+//  during this cycle — and the backend does the money math using
+//  whatever rate is currently stored for this household in the
+//  households table (editable from admin.html, no re-flash needed).
 
 #define BILLING_PERIOD_MS  3600000UL   // 1 hour  (use 60000 to test in 1 min)
-#define RATE_PER_KPA       300.0f
 
 // ================================================================
 //  MQTT TOPICS
@@ -115,9 +148,10 @@
 //  GLOBALS
 // ================================================================
 
-float         pressureSum    = 0.0f;
+float         pressureSum    = 0.0f;   // ALL readings this cycle — kept for avg_pressure monitoring/reporting
 int           pressureCount  = 0;
-float         totalBillTZS   = 0.0f;
+float         pressureUsedSum   = 0.0f;   // NEW: only readings taken while usage switch was ON
+int           pressureUsedCount = 0;
 int           billingCycle   = 0;
 unsigned long lastBilling    = 0;
 unsigned long lastSensorRead = 0;
@@ -125,6 +159,13 @@ unsigned long lastHeartbeat  = 0;
 
 const unsigned long SENSOR_INTERVAL    = 5000;
 const unsigned long HEARTBEAT_INTERVAL = 30000;
+
+// ── Usage switch (momentary button, toggled in software) ───────
+bool          usageOn          = false; // persists between presses until toggled again
+int           lastRawReading   = LOW;   // last raw pin read (for edge detect)
+int           debouncedState   = LOW;   // debounced pin state
+unsigned long lastDebounceTime = 0;
+const unsigned long DEBOUNCE_DELAY = 50; // ms
 
 DHT              dht(DHT_PIN, DHT_TYPE);
 WiFiClientSecure wifiSecure;
@@ -202,6 +243,35 @@ void flickerAlert(const String& alert) {
   else if (alert == "LOW_TEMP")      beep(900,   0, 1);
 }
 
+// ── Check usage switch (debounced, toggles on press) ───────────
+//
+//  This is a momentary button (springs back), so it can't hold its
+//  own state. Each press edge (LOW → HIGH) flips `usageOn`, which
+//  stays true/false until the next press — that persisted flag is
+//  what the sensor loop below reads, not a live pin level.
+//
+void checkUsageSwitch() {
+  int reading = digitalRead(USAGE_SWITCH_PIN);
+
+  if (reading != lastRawReading) {
+    lastDebounceTime = millis();   // reset debounce timer on any change
+  }
+
+  if ((millis() - lastDebounceTime) > DEBOUNCE_DELAY) {
+    if (reading != debouncedState) {
+      debouncedState = reading;
+
+      // Toggle only on the press edge (LOW → HIGH)
+      if (debouncedState == HIGH) {
+        usageOn = !usageOn;
+        Serial.printf("[BUTTON] Usage → %s\n", usageOn ? "ON" : "idle");
+      }
+    }
+  }
+
+  lastRawReading = reading;
+}
+
 // ── Connect to WiFi ───────────────────────────────────────────
 
 void connectWiFi() {
@@ -269,8 +339,11 @@ void publishData(float temp, float hum, float pres, const String& alert) {
 }
 
 // ── Publish billing cycle ─────────────────────────────────────
+// CHANGED: no more period_bill/total_bill — this sketch reports the
+// raw "pressure_drop_used" measurement only. The backend multiplies
+// it by this household's stored rate to get the actual TZS amount.
 
-void publishBilling(float avgPres, float periodBill, float totalBill) {
+void publishBilling(float avgPres, float pressureDropUsed) {
   if (!mqttClient.connected()) return;
 
   char payload[160];
@@ -278,9 +351,8 @@ void publishBilling(float avgPres, float periodBill, float totalBill) {
     "{\"node\":\"node1\","
     "\"cycle_number\":%d,"
     "\"avg_pressure\":%.3f,"
-    "\"period_bill\":%.2f,"
-    "\"total_bill\":%.2f}",
-    billingCycle, avgPres, periodBill, totalBill
+    "\"pressure_drop_used\":%.3f}",
+    billingCycle, avgPres, pressureDropUsed
   );
 
   mqttClient.publish(TOPIC_BILLING, payload);
@@ -298,6 +370,7 @@ void setup() {
   pinMode(BUZZER_PIN,  OUTPUT);
   pinMode(HX710B_SCK,  OUTPUT);
   pinMode(HX710B_DOUT, INPUT);
+  pinMode(USAGE_SWITCH_PIN, INPUT_PULLDOWN);   // reads LOW when button not pressed
   digitalWrite(LED_GREEN,   HIGH);
   digitalWrite(LED_RED,     LOW);
   digitalWrite(BUZZER_PIN,  LOW);
@@ -330,6 +403,7 @@ void setup() {
 void loop() {
   if (!mqttClient.connected()) connectMQTT();
   mqttClient.loop();
+  checkUsageSwitch();   // poll every loop iteration so presses aren't missed
 
   unsigned long now = millis();
 
@@ -342,6 +416,8 @@ void loop() {
     if (isnan(temp) || isnan(hum)) {
       Serial.println("[DHT22] Read failed — check wiring on GPIO 4");
       temp = 0.0f; hum = 0.0f;
+    } else {
+      temp += TEMP_OFFSET_C;   // apply calibration offset
     }
 
     long  raw   = readHX710B_raw();
@@ -351,11 +427,18 @@ void loop() {
     if (alert != "OK") flickerAlert(alert);
     else { digitalWrite(LED_RED, LOW); digitalWrite(BUZZER_PIN, LOW); }
 
-    Serial.printf("[DATA] T=%.1fC  H=%.0f%%  P=%.3fkPa  raw=%ld  Alert=%s\n",
-                  temp, hum, pres, raw, alert.c_str());
+    Serial.printf("[DATA] T=%.1fC  H=%.0f%%  P=%.3fkPa  raw=%ld  Alert=%s  Usage=%s\n",
+                  temp, hum, pres, raw, alert.c_str(), usageOn ? "ON" : "idle");
 
     pressureSum   += pres;
     pressureCount += 1;
+
+    // Only count this reading toward billing if the switch says gas is
+    // actually being used — a leak while idle should never get billed.
+    if (usageOn) {
+      pressureUsedSum   += pres;
+      pressureUsedCount += 1;
+    }
 
     if (WiFi.status() != WL_CONNECTED) {
       Serial.println("[WiFi] Dropped — reconnecting...");
@@ -377,18 +460,24 @@ void loop() {
     billingCycle++;
 
     if (pressureCount > 0) {
-      float avgPres    = pressureSum / (float)pressureCount;
-      float periodBill = avgPres * RATE_PER_KPA;
-      totalBillTZS    += periodBill;
-      pressureSum      = 0.0f;
-      pressureCount    = 0;
+      float avgPres = pressureSum / (float)pressureCount;
+      // Average pressure during "in use" readings only. If the switch
+      // was never ON this whole cycle, there's nothing to bill for it.
+      float pressureDropUsed = (pressureUsedCount > 0)
+        ? (pressureUsedSum / (float)pressureUsedCount)
+        : 0.0f;
+
+      pressureSum       = 0.0f;
+      pressureCount     = 0;
+      pressureUsedSum   = 0.0f;
+      pressureUsedCount = 0;
 
       Serial.printf("=== BILLING CYCLE #%d ===\n", billingCycle);
-      Serial.printf("Avg Pressure : %.3f kPa\n",   avgPres);
-      Serial.printf("Period Bill  : %.2f TZS\n",   periodBill);
-      Serial.printf("Total Bill   : %.2f TZS\n",   totalBillTZS);
+      Serial.printf("Avg Pressure (all)   : %.3f kPa\n", avgPres);
+      Serial.printf("Avg Pressure (in-use): %.3f kPa\n", pressureDropUsed);
+      Serial.println("Money math now happens on the backend, using this household's stored rate.");
 
-      publishBilling(avgPres, periodBill, totalBillTZS);
+      publishBilling(avgPres, pressureDropUsed);
 
       for (int i = 0; i < 2; i++) {
         digitalWrite(BUZZER_PIN, HIGH); digitalWrite(LED_RED, HIGH); delay(80);

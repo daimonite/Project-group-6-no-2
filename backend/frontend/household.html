@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Biogas Monitor — My Household</title>
+<link rel="stylesheet" href="css/theme.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  .chart-wrap { position: relative; height: 170px; }
+  .quick-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .pending-banner {
+    display: none; background: var(--amber-soft); border: 1px solid rgba(201,122,43,0.3);
+    border-radius: var(--radius); padding: 14px 20px; margin-bottom: 18px; font-size: 13.5px; color: var(--amber); font-weight: 600;
+  }
+  .nav-badge { margin-left: auto; background: var(--brick); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px; }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <span class="flame">🔥</span>
+      <div><h1>Biogas Monitor</h1><p id="sidebar-household-name">My Household</p></div>
+    </div>
+    <nav class="nav-group">
+      <div class="nav-item active" data-view="view-dashboard"><span class="ic">▦</span> Dashboard</div>
+      <div class="nav-item" data-view="view-billing"><span class="ic">💵</span> Billing</div>
+      <div class="nav-item" data-view="view-maintenance"><span class="ic">🛠</span> Maintenance</div>
+      <div class="nav-item" data-view="view-equipment"><span class="ic">🧰</span> Equipment</div>
+      <div class="nav-item" data-view="view-notifications"><span class="ic">🔔</span> Notifications <span class="nav-badge" id="notif-badge" style="display:none;"></span></div>
+      <div class="nav-item" data-view="view-profile"><span class="ic">👤</span> Profile</div>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="nav-item" id="logout-btn"><span class="ic">⏻</span> Log out</div>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <div><h2 id="page-title">Dashboard</h2><p id="page-sub">Your household's live status</p></div>
+      <div class="user-chip">
+        <div class="avatar" id="avatar-initial">H</div>
+        <span id="current-user-name"></span>
+      </div>
+    </header>
+
+    <main class="content">
+      <div class="pending-banner" id="pending-banner">Your connection is pending approval from a cooperative operator. Live readings will appear once approved.</div>
+
+      <!-- ============ DASHBOARD ============ -->
+      <section id="view-dashboard" class="view active">
+        <div class="grid grid-4">
+          <div class="card metric"><div class="label">Gas available</div><div class="value" id="m-available">—</div></div>
+          <div class="card metric"><div class="label">Gas usage</div><div class="value" id="m-usage">—</div></div>
+          <div class="card metric"><div class="label">Pressure</div><div class="value" id="m-pressure">—</div></div>
+          <div class="card metric"><div class="label">Equipment status</div><div class="value" id="m-equipment">—</div></div>
+        </div>
+
+        <div class="section-heading" style="margin-top:26px;">Pressure trend (last readings)</div>
+        <div class="card card-pad"><div class="chart-wrap"><canvas id="presChart"></canvas></div></div>
+
+        <div class="grid grid-2" style="margin-top:16px;">
+          <div class="card card-pad">
+            <div class="card-title">Live data</div>
+            <table>
+              <tbody>
+                <tr><td>Temperature</td><td class="mono" id="live-temp">—</td></tr>
+                <tr><td>Humidity</td><td class="mono" id="live-humidity">—</td></tr>
+                <tr><td>Pressure</td><td class="mono" id="live-pres">—</td></tr>
+                <tr><td>Status</td><td id="live-status">—</td></tr>
+                <tr><td>Last updated</td><td class="mono" id="live-updated">—</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title">Current billing</div>
+            <div style="font-size:24px; font-weight:700; font-family:'Sora',sans-serif; color:var(--primary); margin-bottom:6px;" id="dash-bill-total">—</div>
+            <div style="font-size:12.5px; color:var(--ink-muted);">Total billed to date</div>
+            <div class="quick-actions">
+              <button class="btn btn-primary btn-sm" data-view-link="view-billing">View billing</button>
+              <button class="btn btn-ghost btn-sm" data-view-link="view-maintenance">Request maintenance</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ BILLING ============ -->
+      <section id="view-billing" class="view">
+        <div class="card metric" style="max-width:280px; margin-bottom:16px;">
+          <div class="label">Total billed</div><div class="value" id="bill-total-2">—</div>
+        </div>
+        <div class="card card-pad">
+          <div class="card-title">Billing history</div>
+          <table>
+            <thead><tr><th>Cycle</th><th>Avg pressure</th><th>Period bill</th><th>Date</th></tr></thead>
+            <tbody id="billing-table"><tr><td colspan="4" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ MAINTENANCE ============ -->
+      <section id="view-maintenance" class="view">
+        <div class="card card-pad" style="margin-bottom:16px; max-width:560px;">
+          <div class="card-title">Request maintenance</div>
+          <form id="maintenance-form">
+            <label for="problem_type">Problem type</label>
+            <select id="problem_type" required>
+              <option value="" disabled selected>Select problem type…</option>
+              <option value="Low Pressure">Low pressure</option>
+              <option value="Leak">Gas leak</option>
+              <option value="No Gas">No gas</option>
+              <option value="Sensor Fault">Sensor fault</option>
+              <option value="Other">Other</option>
+            </select>
+
+            <label for="description">Description</label>
+            <textarea id="description" required placeholder="Describe the issue in detail…"></textarea>
+
+            <label>Priority</label>
+            <div class="radio-row">
+              <label><input type="radio" name="priority" value="low"> Low</label>
+              <label><input type="radio" name="priority" value="medium" checked> Medium</label>
+              <label><input type="radio" name="priority" value="high"> High</label>
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="margin-top:20px;">Submit request</button>
+          </form>
+        </div>
+
+        <div class="card card-pad">
+          <div class="card-title">Your recent requests</div>
+          <table>
+            <thead><tr><th>Problem</th><th>Priority</th><th>Status</th><th>Submitted</th></tr></thead>
+            <tbody id="my-requests-table"><tr><td colspan="4" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ EQUIPMENT ============ -->
+      <section id="view-equipment" class="view">
+        <div class="card card-pad" style="max-width:480px;">
+          <div class="card-title">Equipment status</div>
+          <table>
+            <tbody>
+              <tr><td>Node ID</td><td class="mono" id="eq-node">—</td></tr>
+              <tr><td>Connection status</td><td id="eq-status">—</td></tr>
+              <tr><td>Last reading received</td><td class="mono" id="eq-last-seen">—</td></tr>
+            </tbody>
+          </table>
+          <p style="font-size:12px; color:var(--ink-muted); margin-top:14px;">If your equipment shows offline for more than a few hours, submit a maintenance request so a technician can check the connection.</p>
+        </div>
+      </section>
+
+      <!-- ============ NOTIFICATIONS ============ -->
+      <section id="view-notifications" class="view">
+        <div class="card card-pad">
+          <div class="card-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Notifications</span>
+            <button class="btn btn-ghost btn-sm" id="clear-notifications-btn">Clear all</button>
+          </div>
+          <table>
+            <thead><tr><th>Type</th><th>Message</th><th>Time</th></tr></thead>
+            <tbody id="notifications-table"><tr><td colspan="3" class="empty-row">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ============ PROFILE ============ -->
+      <section id="view-profile" class="view">
+        <div class="card card-pad" style="max-width:480px;">
+          <div class="card-title">Profile</div>
+          <table>
+            <tbody>
+              <tr><td>Name</td><td id="profile-name">—</td></tr>
+              <tr><td>Email</td><td id="profile-email">—</td></tr>
+              <tr><td>Household</td><td id="profile-household">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<script src="js/auth-guard.js"></script>
+<script>
+let presChart;
+
+function makeChart() {
+  const ctx = document.getElementById('presChart').getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: [], datasets: [{ data: [], borderColor: '#1F6D45', backgroundColor: 'rgba(31,109,69,0.10)', borderWidth: 2, pointRadius: 2, tension: 0.3, fill: true }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#5B6B60', font: { size: 10 }, maxTicksLimit: 8 }, grid: { color: '#E1E8DC' } },
+        y: { ticks: { color: '#5B6B60', font: { size: 11 } }, grid: { color: '#E1E8DC' } }
+      }
+    }
+  });
+}
+
+function fmt(ts) {
+  if (!ts) return '—';
+  return new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+function priorityBadge(p) {
+  const map = { high: 'badge-bad', medium: 'badge-warn', low: 'badge-neutral' };
+  return `<span class="badge ${map[p] || 'badge-neutral'}">${p}</span>`;
+}
+function reqStatusBadge(s) {
+  const map = { pending: ['badge-warn','Pending'], in_progress: ['badge-neutral','In progress'], resolved: ['badge-good','Resolved'] };
+  const [cls, text] = map[s] || ['badge-neutral', s];
+  return `<span class="badge ${cls}">${text}</span>`;
+}
+
+async function fetchJSON(path, options = {}) {
+  const r = await fetch(backendUrl + path, { credentials: 'include', ...options });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.message || 'Request failed');
+  return data;
+}
+
+function switchView(viewId) {
+  document.querySelectorAll('.nav-item[data-view]').forEach(i => i.classList.toggle('active', i.dataset.view === viewId));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === viewId));
+}
+document.querySelectorAll('.nav-item[data-view]').forEach(item => item.addEventListener('click', () => switchView(item.dataset.view)));
+document.querySelectorAll('[data-view-link]').forEach(btn => btn.addEventListener('click', () => switchView(btn.dataset.viewLink)));
+
+let cachedHouseholdData = null;
+
+async function loadMyData() {
+  try {
+    const d = await fetchJSON('/households/me/data');
+    cachedHouseholdData = d;
+    const h = d.household;
+
+    document.getElementById('sidebar-household-name').textContent = h.household_name;
+    document.getElementById('pending-banner').style.display = h.connection_status === 'pending' ? 'block' : 'none';
+
+    document.getElementById('eq-node').textContent = h.node_id;
+    document.getElementById('eq-status').innerHTML = h.connection_status === 'active'
+      ? '<span class="badge badge-good">Active</span>' : `<span class="badge badge-warn">${h.connection_status}</span>`;
+
+    if (d.latest) {
+      document.getElementById('m-usage').textContent = d.latest.alert === 'OK' ? 'In use' : 'Idle';
+      document.getElementById('m-pressure').textContent = `${parseFloat(d.latest.pressure).toFixed(2)} kPa`;
+      document.getElementById('m-available').textContent = d.latest.alert === 'OK' ? 'Yes' : 'Check';
+      document.getElementById('m-equipment').textContent = d.latest.alert === 'OK' ? 'Healthy' : d.latest.alert;
+
+      document.getElementById('live-temp').textContent = `${parseFloat(d.latest.temperature).toFixed(1)}°C`;
+      document.getElementById('live-humidity').textContent = `${parseFloat(d.latest.humidity).toFixed(0)}%`;
+      document.getElementById('live-pres').textContent = `${parseFloat(d.latest.pressure).toFixed(3)} kPa`;
+      document.getElementById('live-status').innerHTML = d.latest.alert === 'OK' ? '<span class="badge badge-good">Normal</span>' : `<span class="badge badge-bad">${d.latest.alert}</span>`;
+      document.getElementById('live-updated').textContent = fmt(d.latest.recorded_at);
+      document.getElementById('eq-last-seen').textContent = fmt(d.latest.recorded_at);
+    }
+
+    const history = d.history || [];
+    presChart.data.labels = history.map(r => fmt(r.recorded_at));
+    presChart.data.datasets[0].data = history.map(r => parseFloat(r.pressure));
+    presChart.update('none');
+
+    const cycles = d.billing || [];
+    const total = cycles.length ? cycles[cycles.length - 1].total_bill : 0;
+    document.getElementById('dash-bill-total').textContent = `${parseFloat(total).toFixed(2)} TZS`;
+    document.getElementById('bill-total-2').textContent = `${parseFloat(total).toFixed(2)} TZS`;
+    document.getElementById('billing-table').innerHTML = cycles.length
+      ? cycles.slice(-15).reverse().map(c => `
+        <tr><td>#${c.cycle_number}</td><td class="mono">${parseFloat(c.avg_pressure).toFixed(3)} kPa</td><td class="mono">${parseFloat(c.period_bill).toFixed(2)} TZS</td><td>${fmt(c.period_start)}</td></tr>`).join('')
+      : `<tr><td colspan="4" class="empty-row">No billing cycles yet</td></tr>`;
+  } catch (err) { console.warn('household data load failed', err); }
+}
+
+async function loadMyRequests() {
+  try {
+    const d = await fetchJSON('/maintenance/mine');
+    const rows = d.data || [];
+    document.getElementById('my-requests-table').innerHTML = rows.length
+      ? rows.map(r => `<tr><td>${r.problem_type}</td><td>${priorityBadge(r.priority)}</td><td>${reqStatusBadge(r.status)}</td><td>${fmt(r.created_at)}</td></tr>`).join('')
+      : `<tr><td colspan="4" class="empty-row">No requests submitted yet</td></tr>`;
+  } catch (err) { console.warn('requests load failed', err); }
+}
+
+document.getElementById('maintenance-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const problem_type = document.getElementById('problem_type').value;
+  const description = document.getElementById('description').value.trim();
+  const priority = document.querySelector('input[name="priority"]:checked').value;
+  try {
+    await fetchJSON('/maintenance', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ problem_type, description, priority }),
+    });
+    document.getElementById('maintenance-form').reset();
+    loadMyRequests();
+  } catch (err) { alert(err.message); }
+});
+
+async function loadNotifications() {
+  try {
+    const d = await fetchJSON('/notifications');
+    const rows = d.data || [];
+    const unread = rows.filter(n => !n.is_read).length;
+    const badge = document.getElementById('notif-badge');
+    if (unread > 0) { badge.style.display = 'inline-block'; badge.textContent = unread; } else { badge.style.display = 'none'; }
+
+    document.getElementById('notifications-table').innerHTML = rows.length
+      ? rows.map(n => `<tr><td>${n.type}</td><td>${n.message}</td><td>${fmt(n.created_at)}</td></tr>`).join('')
+      : `<tr><td colspan="3" class="empty-row">No notifications yet</td></tr>`;
+
+    if (rows.length) await fetchJSON('/notifications/read-all', { method: 'POST' });
+  } catch (err) { console.warn('notifications load failed', err); }
+}
+
+document.getElementById('clear-notifications-btn').addEventListener('click', async () => {
+  if (!confirm('Clear all notifications? This cannot be undone.')) return;
+  try {
+    await fetchJSON('/notifications/clear', { method: 'DELETE' });
+    loadNotifications();
+  } catch (err) { alert(err.message); }
+});
+
+guardPage('household').then(user => {
+  if (!user) return;
+  document.getElementById('avatar-initial').textContent = user.full_name.charAt(0).toUpperCase();
+  document.getElementById('current-user-name').textContent = user.full_name;
+  document.getElementById('profile-name').textContent = user.full_name;
+  document.getElementById('profile-email').textContent = user.email;
+  document.getElementById('profile-household').textContent = user.household_name || '—';
+
+  presChart = makeChart();
+  const refresh = () => Promise.all([loadMyData(), loadMyRequests(), loadNotifications()]);
+  refresh();
+  setInterval(refresh, 10000);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Biogas Monitor — Register</title>
+<link rel="stylesheet" href="css/theme.css">
+<style>
+  .auth-form-col { align-items: flex-start; padding-top: 50px; padding-bottom: 50px; overflow-y: auto; }
+  .auth-card.wide { max-width: 480px; }
+</style>
+</head>
+<body>
+
+<div class="auth-shell">
+  <div class="auth-visual" style="flex: 0.9;">
+    <svg viewBox="0 0 480 380" xmlns="http://www.w3.org/2000/svg">
+      <ellipse cx="240" cy="345" rx="210" ry="18" fill="#BFDCC4" opacity="0.6"/>
+      <rect x="120" y="180" width="150" height="120" rx="6" fill="#1F6D45"/>
+      <path d="M120 180 a75 60 0 0 1 150 0 Z" fill="#0F3A20"/>
+      <rect x="150" y="230" width="90" height="70" rx="4" fill="#144D2B"/>
+      <rect x="280" y="140" width="26" height="160" rx="4" fill="#3FA66B"/>
+      <rect x="272" y="120" width="42" height="24" rx="4" fill="#0F3A20"/>
+      <circle cx="70" cy="60" r="26" fill="#F0C24B" opacity="0.85"/>
+      <line x1="60" y1="300" x2="420" y2="300" stroke="#0F3A20" stroke-width="3"/>
+    </svg>
+  </div>
+
+  <div class="auth-form-col">
+    <div class="auth-card wide">
+      <div class="auth-brand">
+        <span class="flame">🔥</span>
+        <div><h1>Biogas Monitor</h1><p>Management System</p></div>
+      </div>
+
+      <h2 class="auth-title">Register a household</h2>
+      <p class="auth-sub">Add your connection so the cooperative can approve and start billing it.</p>
+
+      <form id="register-form">
+        <div class="field-row">
+          <div>
+            <label for="household_name">Household name</label>
+            <input type="text" id="household_name" required placeholder="e.g. Mwinyi Family Household">
+          </div>
+          <div>
+            <label for="full_name">Owner name</label>
+            <input type="text" id="full_name" required placeholder="Your full name">
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div>
+            <label for="email">Email</label>
+            <input type="email" id="email" required autocomplete="email" placeholder="you@email.com">
+          </div>
+          <div>
+            <label for="node_id">Node ID</label>
+            <input type="text" id="node_id" required placeholder="e.g. node2">
+          </div>
+        </div>
+
+        <label for="password">Password</label>
+        <input type="password" id="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+
+        <div id="msg" class="msg-box"></div>
+
+        <button type="submit" class="btn btn-primary" id="submit-btn" style="width:100%; justify-content:center; margin-top:22px;">Register household</button>
+      </form>
+
+      <div class="auth-footer">Already have an account? <a href="login.html">Log in</a></div>
+      <div class="auth-footer" style="margin-top:6px;">Cooperative staff or research partner? <a href="register-staff.html">Register a staff account</a></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const backendUrl = window.location.origin;
+const form = document.getElementById('register-form');
+const msg = document.getElementById('msg');
+const submitBtn = document.getElementById('submit-btn');
+
+function showMsg(text, type) {
+  msg.textContent = text;
+  msg.className = `msg-box msg-${type}`;
+  msg.style.display = 'block';
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  msg.style.display = 'none';
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Creating account…';
+
+  const body = {
+    full_name: document.getElementById('full_name').value.trim(),
+    email: document.getElementById('email').value.trim(),
+    password: document.getElementById('password').value,
+    role: 'household',
+    household_name: document.getElementById('household_name').value.trim(),
+    node_id: document.getElementById('node_id').value.trim(),
+  };
+
+  try {
+    const r = await fetch(backendUrl + '/auth/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include', body: JSON.stringify(body),
+    });
+    const data = await r.json();
+
+    if (!r.ok) {
+      showMsg(data.message || 'Registration failed.', 'error');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Register household';
+      return;
+    }
+
+    showMsg('Account created. Your connection is pending admin approval. Redirecting to login…', 'success');
+    setTimeout(() => { window.location.href = 'login.html'; }, 1400);
+  } catch (err) {
+    showMsg('Could not reach the server. Is the backend running?', 'error');
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Register household';
+  }
+});
+</script>
+</body>
+</html>

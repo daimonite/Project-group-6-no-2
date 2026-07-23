@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Biogas Monitor — Log In</title>
+<link rel="stylesheet" href="css/theme.css">
+</head>
+<body>
+
+<div class="auth-shell">
+  <div class="auth-visual">
+    <svg viewBox="0 0 480 380" xmlns="http://www.w3.org/2000/svg">
+      <ellipse cx="240" cy="345" rx="210" ry="18" fill="#BFDCC4" opacity="0.6"/>
+      <rect x="120" y="180" width="150" height="120" rx="6" fill="#1F6D45"/>
+      <path d="M120 180 a75 60 0 0 1 150 0 Z" fill="#0F3A20"/>
+      <rect x="150" y="230" width="90" height="70" rx="4" fill="#144D2B"/>
+      <rect x="280" y="140" width="26" height="160" rx="4" fill="#3FA66B"/>
+      <rect x="272" y="120" width="42" height="24" rx="4" fill="#0F3A20"/>
+      <circle cx="293" cy="90" r="30" fill="none" stroke="#3FA66B" stroke-width="4" opacity="0.5"/>
+      <circle cx="293" cy="90" r="18" fill="none" stroke="#3FA66B" stroke-width="4" opacity="0.7"/>
+      <line x1="60" y1="300" x2="420" y2="300" stroke="#0F3A20" stroke-width="3"/>
+      <circle cx="70" cy="60" r="26" fill="#F0C24B" opacity="0.85"/>
+      <path d="M40 300 q10 -60 40 -60 q30 0 40 60 Z" fill="#2E6FA6" opacity="0.15"/>
+    </svg>
+  </div>
+
+  <div class="auth-form-col">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="flame">🔥</span>
+        <div><h1>Biogas Monitor</h1><p>Management System</p></div>
+      </div>
+
+      <h2 class="auth-title">Welcome back</h2>
+      <p class="auth-sub">Log in to continue to your dashboard.</p>
+
+      <form id="login-form">
+        <label for="email">Email</label>
+        <input type="email" id="email" required autocomplete="email" placeholder="Enter your email">
+
+        <label for="password">Password</label>
+        <input type="password" id="password" required autocomplete="current-password" placeholder="Enter your password">
+
+        <div id="msg" class="msg-box"></div>
+
+        <button type="submit" class="btn btn-primary" id="submit-btn" style="width:100%; justify-content:center; margin-top:22px;">Log in</button>
+      </form>
+
+      <div class="auth-footer">Don't have an account? <a href="register.html">Register a household</a></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const backendUrl = window.location.origin;
+const form = document.getElementById('login-form');
+const msg = document.getElementById('msg');
+const submitBtn = document.getElementById('submit-btn');
+
+function showMsg(text, type) {
+  msg.textContent = text;
+  msg.className = `msg-box msg-${type}`;
+  msg.style.display = 'block';
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  msg.style.display = 'none';
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Logging in…';
+
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value;
+
+  try {
+    const r = await fetch(backendUrl + '/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'include', body: JSON.stringify({ email, password }),
+    });
+    const data = await r.json();
+
+    if (!r.ok) {
+      showMsg(data.message || 'Login failed.', 'error');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Log in';
+      return;
+    }
+
+    const roleRoutes = { admin: 'admin.html', household: 'household.html', research: 'reports.html' };
+    window.location.href = roleRoutes[data.user.role] || 'login.html';
+  } catch (err) {
+    showMsg('Could not reach the server. Is the backend running?', 'error');
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Log in';
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Biogas Monitor — Reports</title>
+<link rel="stylesheet" href="css/theme.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  .chart-wrap { position: relative; height: 190px; }
+  .layout { display: grid; grid-template-columns: 260px 1fr; gap: 20px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .month-list { list-style: none; padding: 0; margin: 0; }
+  .month-item { padding: 10px 12px; border-radius: 9px; cursor: pointer; margin-bottom: 6px; font-size: 13px; border: 1px solid transparent; }
+  .month-item:hover { background: var(--surface-sunken); }
+  .month-item.active { background: var(--leaf-soft); border-color: var(--leaf); color: var(--primary); font-weight: 600; }
+  .month-item .sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; font-weight: 400; }
+  .admin-only { display: none; }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <span class="flame">🔥</span>
+      <div><h1>Biogas Monitor</h1><p>Reports</p></div>
+    </div>
+    <nav class="nav-group">
+      <div class="nav-item active" data-view="view-overview"><span class="ic">▦</span> Overview</div>
+      <div class="nav-item" data-view="view-monthly"><span class="ic">📊</span> Monthly reports</div>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="nav-item" id="logout-btn"><span class="ic">⏻</span> Log out</div>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <div><h2 id="page-title">Overview</h2><p id="page-sub">Plant-wide statistics for research & ministry review</p></div>
+      <div class="user-chip">
+        <div class="avatar" id="avatar-initial">R</div>
+        <span id="current-user-name"></span>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <!-- ============ OVERVIEW ============ -->
+      <section id="view-overview" class="view active">
+        <div class="grid grid-4">
+          <div class="card metric"><div class="label">Total households</div><div class="value" id="ov-total-households">—</div></div>
+          <div class="card metric"><div class="label">Active connections</div><div class="value" id="ov-active">—</div></div>
+          <div class="card metric"><div class="label">Open faults</div><div class="value" id="ov-faults">—</div></div>
+          <div class="card metric"><div class="label">Revenue this month</div><div class="value" id="ov-revenue">—</div></div>
+        </div>
+
+        <div class="section-heading" style="margin-top:26px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--ink-muted);">Revenue by month</div>
+        <div class="card card-pad"><div class="chart-wrap"><canvas id="revenueChart"></canvas></div></div>
+
+        <div class="grid grid-2" style="margin-top:16px;">
+          <div class="card card-pad">
+            <div class="card-title">Household connection status</div>
+            <table>
+              <thead><tr><th>Household</th><th>Node</th><th>Status</th></tr></thead>
+              <tbody id="households-overview-table"><tr><td colspan="3" class="empty-row">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title">Open faults</div>
+            <table>
+              <thead><tr><th>Household</th><th>Type</th><th>Reported</th></tr></thead>
+              <tbody id="faults-overview-table"><tr><td colspan="3" class="empty-row">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ MONTHLY REPORTS ============ -->
+      <section id="view-monthly" class="view">
+        <div class="layout">
+          <div>
+            <div class="card card-pad admin-only" id="generate-panel" style="margin-bottom:16px;">
+              <div class="card-title">Generate report</div>
+              <form id="generate-form" style="display:flex; gap:8px;">
+                <input type="text" id="generate-month" placeholder="YYYY-MM" pattern="\d{4}-\d{2}" style="flex:1;">
+                <button type="submit" class="btn btn-primary btn-sm">Go</button>
+              </form>
+              <div style="font-size:11px; color:var(--ink-muted); margin-top:8px;">Leave blank for the current month. Also runs automatically on the 1st of each month.</div>
+            </div>
+            <div class="card card-pad">
+              <div class="card-title">Available months</div>
+              <ul class="month-list" id="month-list"><li class="empty-row">Loading…</li></ul>
+            </div>
+          </div>
+
+          <div>
+            <div class="card card-pad">
+              <div class="card-title" style="display:flex; justify-content:space-between; align-items:center;">
+                <span id="report-title">Select a month</span>
+                <a href="#" id="export-btn" class="btn btn-ghost btn-sm" style="display:none;">⬇ Export CSV</a>
+              </div>
+              <div id="report-body"><div class="empty-row">Choose a month from the left to view its report.</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<script src="js/auth-guard.js"></script>
+<script>
+let revenueChart;
+
+function fmt2(v) { return v === null || v === undefined ? '—' : parseFloat(v).toFixed(2); }
+function fmt(ts) { return ts ? new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'; }
+
+async function fetchJSON(path, options = {}) {
+  const r = await fetch(backendUrl + path, { credentials: 'include', ...options });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.message || 'Request failed');
+  return data;
+}
+
+document.querySelectorAll('.nav-item[data-view]').forEach(item => {
+  item.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item[data-view]').forEach(i => i.classList.remove('active'));
+    item.classList.add('active');
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById(item.dataset.view).classList.add('active');
+    document.getElementById('page-title').textContent = item.textContent.trim();
+  });
+});
+
+function makeRevenueChart() {
+  const ctx = document.getElementById('revenueChart').getContext('2d');
+  return new Chart(ctx, {
+    type: 'bar',
+    data: { labels: [], datasets: [{ data: [], backgroundColor: '#3FA66B', borderRadius: 4 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#5B6B60', font: { size: 11 } }, grid: { display: false } },
+        y: { ticks: { color: '#5B6B60', font: { size: 11 } }, grid: { color: '#E1E8DC' } }
+      }
+    }
+  });
+}
+
+async function loadOverview() {
+  try {
+    const [householdsRes, faultsRes, reportsRes] = await Promise.all([
+      fetchJSON('/households'), fetchJSON('/faults'), fetchJSON('/reports'),
+    ]);
+    const households = householdsRes.data || [];
+    const faults = faultsRes.data || [];
+    const reports = reportsRes.data || [];
+
+    document.getElementById('ov-total-households').textContent = households.length;
+    document.getElementById('ov-active').textContent = households.filter(h => h.connection_status === 'active').length;
+    document.getElementById('ov-faults').textContent = faults.length;
+
+    const monthNow = new Date().toISOString().slice(0, 7);
+    const thisMonthReport = reports.find(r => r.year_month === monthNow);
+    document.getElementById('ov-revenue').textContent = thisMonthReport ? `${fmt2(thisMonthReport.total_billed)} TZS` : '—';
+
+    const sorted = [...reports].sort((a, b) => a.year_month.localeCompare(b.year_month)).slice(-12);
+    revenueChart.data.labels = sorted.map(r => r.year_month);
+    revenueChart.data.datasets[0].data = sorted.map(r => parseFloat(r.total_billed));
+    revenueChart.update('none');
+
+    document.getElementById('households-overview-table').innerHTML = households.length
+      ? households.map(h => `<tr><td>${h.household_name}</td><td class="mono">${h.node_id}</td><td>${h.connection_status === 'active' ? '<span class="badge badge-good">Active</span>' : `<span class="badge badge-warn">${h.connection_status}</span>`}</td></tr>`).join('')
+      : `<tr><td colspan="3" class="empty-row">No households registered yet</td></tr>`;
+
+    document.getElementById('faults-overview-table').innerHTML = faults.length
+      ? faults.slice(0, 8).map(f => `<tr><td>${f.household_name || '—'}</td><td>${f.alert_type}</td><td>${fmt(f.triggered_at)}</td></tr>`).join('')
+      : `<tr><td colspan="3" class="empty-row">No open faults</td></tr>`;
+  } catch (err) { console.warn('overview load failed', err); }
+}
+
+async function loadMonthList() {
+  try {
+    const d = await fetchJSON('/reports');
+    const rows = d.data || [];
+    const list = document.getElementById('month-list');
+    list.innerHTML = rows.length
+      ? rows.map(r => `<li class="month-item" data-month="${r.year_month}">${r.year_month}<div class="sub">${fmt2(r.total_billed)} TZS · ${r.alert_count} alerts</div></li>`).join('')
+      : `<li class="empty-row">No reports generated yet</li>`;
+
+    list.querySelectorAll('.month-item').forEach(item => {
+      item.addEventListener('click', () => {
+        list.querySelectorAll('.month-item').forEach(i => i.classList.remove('active'));
+        item.classList.add('active');
+        loadReport(item.dataset.month);
+      });
+    });
+    if (rows.length) { list.querySelector('.month-item').classList.add('active'); loadReport(rows[0].year_month); }
+  } catch (err) {
+    document.getElementById('month-list').innerHTML = `<li class="empty-row">Failed to load: ${err.message}</li>`;
+  }
+}
+
+async function loadReport(yearMonth) {
+  document.getElementById('report-title').textContent = `Report — ${yearMonth}`;
+  const exportBtn = document.getElementById('export-btn');
+  exportBtn.style.display = 'inline-flex';
+  exportBtn.href = backendUrl + `/reports/${yearMonth}/export`;
+
+  try {
+    const d = await fetchJSON(`/reports/${yearMonth}`);
+    const plant = d.plant; const households = d.households || [];
+    let html = '';
+    if (plant) {
+      html += `<div class="grid grid-4" style="margin-bottom:16px;">
+        <div class="card metric"><div class="label">Total billed</div><div class="value">${fmt2(plant.total_billed)} TZS</div></div>
+        <div class="card metric"><div class="label">Alerts</div><div class="value">${plant.alert_count}</div></div>
+        <div class="card metric"><div class="label">Uptime</div><div class="value">${fmt2(plant.uptime_pct)}%</div></div>
+        <div class="card metric"><div class="label">Avg pressure</div><div class="value">${fmt2(plant.avg_pressure)} kPa</div></div>
+      </div>`;
+    }
+    html += `<table><thead><tr><th>Household</th><th>Readings</th><th>Uptime</th><th>Alerts</th><th>Avg temp</th><th>Avg pressure</th><th>Billing cycles</th><th>Total billed</th></tr></thead><tbody>
+      ${households.length ? households.map(h => `<tr><td>${h.household_name}</td><td>${h.readings_count}</td><td>${fmt2(h.uptime_pct)}%</td><td>${h.alert_count}</td><td>${fmt2(h.avg_temperature)}°C</td><td>${fmt2(h.avg_pressure)} kPa</td><td>${h.billing_cycles_count}</td><td>${fmt2(h.total_billed)} TZS</td></tr>`).join('') : `<tr><td colspan="8" class="empty-row">No per-household data for this month</td></tr>`}
+      </tbody></table>`;
+    document.getElementById('report-body').innerHTML = html;
+  } catch (err) {
+    document.getElementById('report-body').innerHTML = `<div class="empty-row">Failed to load report: ${err.message}</div>`;
+  }
+}
+
+document.getElementById('generate-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const month = document.getElementById('generate-month').value.trim();
+  try {
+    await fetchJSON('/reports/generate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(month ? { year_month: month } : {}),
+    });
+    document.getElementById('generate-month').value = '';
+    loadMonthList();
+    loadOverview();
+  } catch (err) { alert(err.message); }
+});
+
+guardPage(['admin', 'research']).then(user => {
+  if (!user) return;
+  document.getElementById('avatar-initial').textContent = user.full_name.charAt(0).toUpperCase();
+  document.getElementById('current-user-name').textContent = user.full_name;
+  if (user.role === 'admin') document.getElementById('generate-panel').style.display = 'block';
+
+  revenueChart = makeRevenueChart();
+  loadOverview();
+  loadMonthList();
+  setInterval(loadOverview, 15000);
+});
+</script>
+</body>
+</html>
